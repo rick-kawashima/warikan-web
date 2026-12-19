@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<title>割り勘</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { background: #F5F6F4; color: #1C1F1D; font-family: 'Hiragino Sans', 'Noto Sans JP', sans-serif; -webkit-text-size-adjust: 100%; }
+  button { font-family: inherit; }
+  .screen { display: flex; flex-direction: column; height: 100vh; height: 100dvh; max-width: 560px; margin: 0 auto; background: #F5F6F4; }
+  .hd { padding: 20px 16px 12px; background: #fff; border-bottom: 1px solid #E2E4E0; }
+  .hd2 { padding: 8px 16px 8px 4px; background: #fff; border-bottom: 1px solid #E2E4E0; display: flex; align-items: center; gap: 4px; }
+  .small { font-size: 12px; color: #5B615D; }
+  .h1 { font-size: 20px; font-weight: 700; margin: 2px 0 0; }
+  .title { font-size: 17px; font-weight: 700; }
+  .body { flex-grow: 1; overflow-y: auto; padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 12px; }
+  .ft { padding: 12px 16px 24px; background: #fff; border-top: 1px solid #E2E4E0; display: flex; flex-direction: column; gap: 10px; }
+  .card { background: #fff; border: 1px solid #E2E4E0; border-radius: 12px; padding: 12px 14px; }
+  .rc { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; text-align: left; cursor: pointer; color: inherit; font-size: inherit; }
+  .rc > div { flex-grow: 1; display: flex; flex-direction: column; gap: 2px; }
+  .chip { font-size: 12px; font-weight: 500; padding: 4px 8px; border-radius: 999px; white-space: nowrap; }
+  .chip.unassigned { background: #FDEEDC; color: #9A3F07; }
+  .chip.assigned { background: #E3ECFB; color: #1E429F; }
+  .chip.settled { background: #E9EAEC; color: #474C52; }
+  .btn { height: 52px; width: 100%; border: none; border-radius: 12px; background: #1F6B45; color: #fff; font-size: 16px; font-weight: 700; cursor: pointer; }
+  .btn:disabled { background: #D5D8D3; color: #555B57; cursor: default; }
+  .btn.outline { background: #fff; color: #1F6B45; border: 1px solid #1F6B45; }
+  .back { width: 44px; height: 44px; border: none; background: transparent; font-size: 26px; line-height: 1; color: #1C1F1D; cursor: pointer; }
+  .lbl { font-size: 14px; font-weight: 700; }
+  .g2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .g4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .o { height: 44px; padding: 0 2px; border-radius: 8px; border: 1px solid #C9CDC7; background: #fff; color: #1C1F1D; font-size: 12px; cursor: pointer; }
+  .o.big { font-size: 14px; border-radius: 10px; }
+  .o.on { border: 2px solid #1F6B45; background: #1F6B45; color: #fff; font-weight: 700; }
+  .o:disabled { cursor: default; }
+  .it { display: flex; flex-direction: column; gap: 10px; }
+  .it .t { display: flex; justify-content: space-between; gap: 8px; font-size: 15px; }
+  .ratio { background: #F1F5F2; border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+  .ratio input { width: 100%; accent-color: #1F6B45; }
+  .warn { font-size: 13px; padding: 10px 12px; border-radius: 10px; background: #FDEEDC; color: #7A3206; }
+  .err { font-size: 13px; padding: 10px 12px; border-radius: 10px; background: #FBE4E4; color: #8A1C1C; }
+  .row { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
+  .big-amount { font-size: 32px; font-weight: 700; }
+  .center { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px 16px; }
+  .msg { white-space: pre-line; font-size: 14px; line-height: 1.7; }
+  .muted { font-size: 14px; color: #5B615D; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<!-- GAS のウェブアプリのURL（API の呼び出し先） -->
+<script src="config.js"></script>
+<!-- 計算関数（公開時に src/Calc.js・src/Settle.js をそのままつなげたもの。画面独自の計算はしない） -->
+<script src="calc.js"></script>
+<script>
+(function () {
+  // URL の「#」から後ろ（サーバーに送られない）から、鍵とレシートIDを読む。例：#k=<WEB_TOKEN>&r=<レシートID>
+  var HASH = new URLSearchParams(location.hash.replace(/^#/, ''));
+  var BOOT = {
+    apiUrl: (window.WARIKAN_CONFIG || {}).apiUrl,
+    token: HASH.get('k') || '',
+    initialReceiptId: HASH.get('r') || '',
+  };
+
+  var N = null; // 表示名（API から受け取る）
+  var RATIO_STEP = 10;
+  var STATUS_LABEL = { unassigned: '未振り分け', assigned: '振り分け済み', settled: '精算済み' };
+  var CHOICES = [];
+
+  var state = {
+    screen: 'loading', // loading | failed | list | detail | settle | done
+    receipts: [],
+    currentId: null,
+    draft: null, // { payer, choices: [{ choice, ratio }] }
+    busy: false,
+    error: '',
+    doneMessage: '',
+  };
+
+  // ── 小さなDOM組み立て（受け取った文字は textContent で入れるので、HTMLとして解釈されない） ──
+  function el(tag, props, children) {
+    var node = document.createElement(tag);
+    props = props || {};
+    Object.keys(props).forEach(function (k) {
+      var v = props[k];
+      if (v === undefined || v === null || v === false) return;
+      if (k === 'text') node.textContent = v;
+      else if (k === 'class') node.className = v;
+      else if (k.indexOf('on') === 0) node.addEventListener(k.slice(2), v);
+      else if (k === 'disabled') node.disabled = true;
+      else node.setAttribute(k, v);
+    });
+    (children || []).forEach(function (c) {
+      if (c === null || c === undefined || c === false) return;
+      node.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+    });
+    return node;
+  }
+
+  function yen(n) { return '¥' + Number(n).toLocaleString('ja-JP'); }
+  function shortDate(d) { return d && d.length >= 10 ? d.slice(5, 7) + '/' + d.slice(8, 10) : '日付不明'; }
+  function current() {
+    return state.receipts.filter(function (r) { return r.id === state.currentId; })[0];
+  }
+
+  // ── サーバー呼び出し（GAS のウェブアプリの doPost へ送る） ──
+  // Content-Type を text/plain にして、ブラウザの事前確認（CORS のプリフライト）が起きないようにする。
+  // credentials: 'omit' で Google の Cookie を送らない（ログイン中のアカウントの数に左右されない）
+  function call(api, params, onOk) {
+    state.busy = true;
+    state.error = '';
+    render();
+    fetch(BOOT.apiUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      credentials: 'omit',
+      body: JSON.stringify(Object.assign({ api: api, token: BOOT.token }, params || {})),
+    })
+      .then(function (res) {
+        if (!res.ok) throw new Error('サーバーにつながりません（' + res.status + '）。少し待ってからもう一度お試しください');
+        return res.json();
+      })
+      .then(function (res) {
+        if (!res || !res.ok) throw new Error((res && res.error) || '不明なエラーです');
+        state.busy = false;
+        onOk(res.data);
+        render();
+      })
+      .catch(function (err) {
+        state.busy = false;
+        state.error = (err && err.message) || String(err);
+        // 開いたときの読み込みに失敗したら（鍵が違うなど）、一覧を出さずにエラーだけを出す
+        if (state.screen === 'loading') state.screen = 'failed';
+        render();
+      });
+  }
+
+  // ── 画面遷移 ──
+  function goList() { state.screen = 'list'; state.error = ''; render(); }
+
+  function openDetail(id) {
+    var rec = state.receipts.filter(function (r) { return r.id === id; })[0];
+    if (!rec) { goList(); return; }
+    var items = rec.broken ? [] : rec.receipt.items || [];
+    state.currentId = id;
+    state.draft = {
+      payer: rec.payer,
+      choices: items.map(function (_, i) {
+        var c = rec.choices[i] || {};
+        return { choice: c.choice || null, ratio: c.choice === 'ratio' && c.ratio != null ? c.ratio : 50 };
+      }),
+    };
+    state.screen = 'detail';
+    state.error = '';
+    render();
+  }
+
+  function draftAssignment() {
+    return {
+      payer: state.draft.payer,
+      choices: state.draft.choices.map(function (c) {
+        return { choice: c.choice, ratio: c.choice === 'ratio' ? c.ratio : null };
+      }),
+    };
+  }
+
+  // ── 描画 ──
+  function render() {
+    var app = document.getElementById('app');
+    var oldBody = app.querySelector('.body');
+    var scroll = oldBody ? oldBody.scrollTop : 0;
+    var sameScreen = app.getAttribute('data-screen') === state.screen;
+
+    app.innerHTML = '';
+    var view = { loading: viewLoading, failed: viewFailed, list: viewList, detail: viewDetail, settle: viewSettle, done: viewDone }[state.screen]();
+    app.appendChild(view);
+    app.setAttribute('data-screen', state.screen);
+
+    var newBody = app.querySelector('.body');
+    if (newBody && sameScreen) newBody.scrollTop = scroll;
+  }
+
+  function errorBox() {
+    return state.error ? el('div', { class: 'err', text: state.error }) : null;
+  }
+
+  function viewLoading() {
+    return el('div', { class: 'screen' }, [
+      el('div', { class: 'body' }, [el('div', { class: 'muted', text: '読み込み中…' })]),
+    ]);
+  }
+
+  function viewList() {
+    var cards = state.receipts.slice().reverse().map(function (r) {
+      return el('button', { class: 'card rc', onclick: function () { openDetail(r.id); } }, [
+        el('div', {}, [
+          el('span', { class: 'small', text: shortDate(r.date) + '・' + (r.type || '') }),
+          el('span', { style: 'font-size:15px;font-weight:500', text: r.store || '店名不明' }),
+          el('span', { style: 'font-size:14px', text: yen(r.total) }),
+        ]),
+        r.broken
+          ? el('span', { class: 'chip unassigned', text: '要確認' })
+          : el('span', { class: 'chip ' + r.status, text: STATUS_LABEL[r.status] }),
+      ]);
+    });
+    if (cards.length === 0) cards = [el('div', { class: 'muted', text: 'まだレシートがありません' })];
+
+    return el('div', { class: 'screen' }, [
+      el('div', { class: 'hd' }, [
+        el('div', { class: 'small', text: '割り勘ボット' }),
+        el('h1', { class: 'h1', text: 'レシート一覧' }),
+      ]),
+      el('div', { class: 'body' }, cards),
+      el('div', { class: 'ft' }, [
+        errorBox(),
+        el('button', { class: 'btn', disabled: state.busy, onclick: function () { state.screen = 'settle'; state.error = ''; render(); }, text: '精算する' }),
+      ]),
+    ]);
+  }
+
+  function viewDetail() {
+    var rec = current();
+    if (!rec) return viewList();
+    if (rec.broken) {
+      return el('div', { class: 'screen' }, [
+        el('div', { class: 'hd2' }, [
+          el('button', { class: 'back', 'aria-label': '一覧に戻る', onclick: goList, text: '‹' }),
+          el('div', { class: 'title', text: rec.store || '店名不明' }),
+        ]),
+        el('div', { class: 'body' }, [
+          el('div', { class: 'warn', text: 'このレシートの読み取り結果を読めません。スプレッドシートのサマリーの「読み取り結果」列が壊れていないか確認してください。' }),
+        ]),
+      ]);
+    }
+    var d = state.draft;
+    var items = rec.receipt.items || [];
+    var readOnly = rec.status === 'settled';
+
+    function optButton(label, on, big, onPick) {
+      return el('button', {
+        class: 'o' + (big ? ' big' : '') + (on ? ' on' : ''),
+        'aria-pressed': on ? 'true' : 'false',
+        disabled: readOnly,
+        onclick: onPick,
+        text: label,
+      });
+    }
+
+    var payer = el('div', { style: 'display:flex;flex-direction:column;gap:8px' }, [
+      el('div', { class: 'lbl', text: '支払った人' }),
+      el('div', { class: 'g2' }, ['self', 'partner'].map(function (k) {
+        return optButton(N[k], d.payer === k, true, function () { d.payer = k; render(); });
+      })),
+    ]);
+
+    var itemCards = items.map(function (item, i) {
+      var c = d.choices[i];
+      var children = [
+        el('div', { class: 't' }, [el('span', { text: item.name }), el('span', { style: 'font-weight:500', text: yen(item.price) })]),
+        el('div', { class: 'g4' }, CHOICES.map(function (ch) {
+          return optButton(ch.label, c.choice === ch.key, false, function () { c.choice = ch.key; render(); });
+        })),
+      ];
+      if (c.choice === 'ratio') {
+        var id = 'ratio-' + i;
+        var label = el('label', { for: id, text: N.self + ' ' + c.ratio + '%　／　' + N.partner + ' ' + (100 - c.ratio) + '%' });
+        var input = el('input', { id: id, type: 'range', min: '0', max: '100', step: String(RATIO_STEP), value: String(c.ratio), disabled: readOnly });
+        // ドラッグ中は表示だけ更新し、指を離したら全体を描き直す（描き直すとドラッグが途切れるため）
+        input.addEventListener('input', function () {
+          c.ratio = Number(input.value);
+          label.textContent = N.self + ' ' + c.ratio + '%　／　' + N.partner + ' ' + (100 - c.ratio) + '%';
+        });
+        input.addEventListener('change', function () { c.ratio = Number(input.value); render(); });
+        children.push(el('div', { class: 'ratio' }, [label, input]));
+      }
+      return el('div', { class: 'card it' }, children);
+    });
+
+    var notes = [];
+    if (readOnly) notes.push(el('div', { class: 'warn', text: '精算済みのレシートは変更できません' }));
+    if (rec.check && rec.check !== '一致') notes.push(el('div', { class: 'warn', text: '検算：' + rec.check + '。スプレッドシートで確認してください' }));
+
+    // 負担額のプレビュー（Calc.js の calc をそのまま使う）
+    var missing = d.choices.filter(function (c) { return !c.choice; }).length;
+    var remaining = [];
+    if (!d.payer) remaining.push('支払った人');
+    if (missing > 0) remaining.push('品目' + missing + '件');
+    var preview = null;
+    if (remaining.length === 0) {
+      try { preview = calc(rec.receipt, draftAssignment()); } catch (e) { remaining.push(e.message); }
+    }
+
+    var footer = [errorBox()];
+    if (preview) {
+      footer.push(el('div', { class: 'row' }, [
+        el('span', {}, [N.self + 'の負担 ', el('strong', { text: yen(preview.selfAmount) })]),
+        el('span', {}, [N.partner + 'の負担 ', el('strong', { text: yen(preview.partnerAmount) })]),
+      ]));
+    } else {
+      footer.push(el('div', { class: 'muted', text: 'まだ選んでいません：' + remaining.join('、') }));
+    }
+    if (!readOnly) {
+      footer.push(el('button', {
+        class: 'btn',
+        disabled: !preview || state.busy,
+        text: state.busy ? '保存中…' : '保存する',
+        onclick: function () {
+          call('saveAssignment', { receiptId: rec.id, assignment: draftAssignment() }, function (res) {
+            state.receipts = res;
+            state.screen = 'list';
+          });
+        },
+      }));
+    }
+
+    return el('div', { class: 'screen' }, [
+      el('div', { class: 'hd2' }, [
+        el('button', { class: 'back', 'aria-label': '一覧に戻る', onclick: goList, text: '‹' }),
+        el('div', {}, [
+          el('div', { class: 'small', text: shortDate(rec.date) + '・' + (rec.type || '') }),
+          el('div', { class: 'title', text: (rec.store || '店名不明') + '　' + yen(rec.total) }),
+        ]),
+      ]),
+      el('div', { class: 'body' }, notes.concat([payer, el('div', { class: 'lbl', text: '品目ごとに、誰の分か選ぶ' })], itemCards)),
+      el('div', { class: 'ft' }, footer),
+    ]);
+  }
+
+  function viewSettle() {
+    var targets = state.receipts.filter(function (r) { return r.status === 'assigned'; });
+    var unassigned = state.receipts.filter(function (r) { return r.status === 'unassigned'; }).length;
+    var result = targets.length > 0 ? settle(targets) : null;
+
+    var summary = [el('div', { class: 'small', style: 'font-size:13px', text: '振り分け済み・未精算のレシート ' + targets.length + '枚' })];
+    if (!result) {
+      summary.push(el('div', { style: 'font-size:18px;font-weight:700', text: '精算するレシートがありません' }));
+    } else if (result.from) {
+      summary.push(el('div', { style: 'font-size:16px', text: N[result.from] + ' → ' + N[result.to] }));
+      summary.push(el('div', { class: 'big-amount', text: yen(result.amount) }));
+    } else {
+      summary.push(el('div', { style: 'font-size:18px;font-weight:700', text: '精算は不要です（差額0円）' }));
+    }
+
+    var body = [el('div', { class: 'card center' }, summary)];
+    if (unassigned > 0) {
+      body.push(el('div', { class: 'warn', text: '振り分けが終わっていないレシートが' + unassigned + '枚あります。今回の精算には含めません。' }));
+    }
+    if (targets.length > 0) {
+      body.push(el('div', { class: 'lbl', text: '内訳' }));
+      targets.forEach(function (r) {
+        var text = r.payer === 'partner'
+          ? N.partner + 'が支払い／' + N.self + 'の負担 ' + yen(r.selfAmount)
+          : N.self + 'が支払い／' + N.partner + 'の負担 ' + yen(r.partnerAmount);
+        body.push(el('div', { class: 'card' }, [
+          el('div', { style: 'font-size:14px;font-weight:500', text: (r.store || '店名不明') + '（' + shortDate(r.date) + '）' }),
+          el('div', { style: 'font-size:13px;color:#474C52', text: text }),
+        ]));
+      });
+    }
+
+    return el('div', { class: 'screen' }, [
+      el('div', { class: 'hd2' }, [
+        el('button', { class: 'back', 'aria-label': '一覧に戻る', onclick: goList, text: '‹' }),
+        el('div', { class: 'title', text: '精算' }),
+      ]),
+      el('div', { class: 'body' }, body),
+      el('div', { class: 'ft' }, [
+        errorBox(),
+        el('button', {
+          class: 'btn',
+          disabled: targets.length === 0 || state.busy,
+          text: state.busy ? '精算中…' : targets.length === 0 ? '精算するレシートがありません' : '精算を確定する',
+          onclick: function () {
+            call('settle', {}, function (res) {
+              state.receipts = res.receipts;
+              if (res.settled) {
+                state.doneMessage = res.message;
+                state.screen = 'done';
+              } else {
+                state.error = res.message;
+              }
+            });
+          },
+        }),
+      ]),
+    ]);
+  }
+
+  function viewDone() {
+    return el('div', { class: 'screen' }, [
+      el('div', { class: 'hd' }, [el('h1', { class: 'h1', text: '精算しました' })]),
+      el('div', { class: 'body' }, [
+        el('div', { class: 'small', style: 'font-size:13px', text: 'LINEグループにも同じ内容を送りました' }),
+        el('div', { class: 'card msg', text: state.doneMessage }),
+      ]),
+      el('div', { class: 'ft' }, [el('button', { class: 'btn outline', onclick: goList, text: '一覧に戻る' })]),
+    ]);
+  }
+
+  function viewBlocked() {
+    return el('div', { class: 'screen' }, [
+      el('div', { class: 'body' }, [el('div', { class: 'muted', text: 'このページは表示できません。LINE の通知のリンクから開いてください。' })]),
+    ]);
+  }
+
+  function viewFailed() {
+    return el('div', { class: 'screen' }, [
+      el('div', { class: 'body' }, [
+        errorBox(),
+        el('button', { class: 'btn outline', onclick: function () { location.reload(); }, text: '読み込み直す' }),
+      ]),
+    ]);
+  }
+
+  // ── 起動 ──
+  // 鍵がない・設定がないときは、サーバーに問い合わせずに止める
+  if (!BOOT.token || !BOOT.apiUrl) {
+    document.getElementById('app').appendChild(viewBlocked());
+    return;
+  }
+  render();
+  call('load', {}, function (res) {
+    N = res.names;
+    RATIO_STEP = res.ratioStep;
+    CHOICES = [
+      { key: 'self', label: N.self },
+      { key: 'partner', label: N.partner },
+      { key: 'half', label: '半分' },
+      { key: 'ratio', label: '割合指定' },
+    ];
+    state.receipts = res.receipts;
+    if (BOOT.initialReceiptId && res.receipts.some(function (r) { return r.id === BOOT.initialReceiptId; })) {
+      openDetail(BOOT.initialReceiptId);
+    } else {
+      state.screen = 'list';
+    }
+  });
+})();
+</script>
+</body>
+</html>
