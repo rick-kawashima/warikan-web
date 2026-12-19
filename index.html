@@ -55,7 +55,7 @@
 
 <!-- GAS のウェブアプリのURL（API の呼び出し先） -->
 <script src="config.js"></script>
-<!-- 計算関数（公開時に src/Calc.js・src/Settle.js をそのままつなげたもの。画面独自の計算はしない） -->
+<!-- 計算関数（公開時に src/assignment/assignment.domain.js・src/settlement/settlement.domain.js をそのままつなげたもの。画面独自の計算はしない） -->
 <script src="calc.js"></script>
 <script>
 (function () {
@@ -285,7 +285,7 @@
     if (readOnly) notes.push(el('div', { class: 'warn', text: '精算済みのレシートは変更できません' }));
     if (rec.check && rec.check !== '一致') notes.push(el('div', { class: 'warn', text: '検算：' + rec.check + '。スプレッドシートで確認してください' }));
 
-    // 負担額のプレビュー（Calc.js の calc をそのまま使う）
+    // 負担額のプレビュー（assignment.domain.js の calc をそのまま使う）
     var missing = d.choices.filter(function (c) { return !c.choice; }).length;
     var remaining = [];
     if (!d.payer) remaining.push('支払った人');

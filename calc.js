@@ -1,13 +1,13 @@
-// このファイルは scripts/build-web.js が src/Calc.js・src/Settle.js から作る。直接直さない
-// ── src/Calc.js ──
+// このファイルは scripts/build-web.js が src/ の計算のコードから作る。直接直さない
+// ── src/assignment/assignment.domain.js ──
 'use strict';
 
 /**
- * Calc.js — 1枚のレシートの負担額の計算・検算（純粋関数）
+ * assignment/assignment.domain.js — 1枚のレシートの負担額の計算・検算（純粋関数）
  *
  * GAS固有のAPIは一切使用しない。Node.js と GAS の両方から読み込める。
  * 振り分け画面（web/index.html）でも、公開時にこのファイルをそのままコピーして使う
- * （scripts/build-web.js）。そのため各関数は、このファイルと Settle.js の関数以外の
+ * （scripts/build-web.js）。そのため各関数は、このファイルと settlement.domain.js の関数以外の
  * 外部の変数（CONFIG など）を参照しないこと。
  */
 
@@ -144,11 +144,11 @@ if (typeof module !== 'undefined') {
   module.exports = { calc, checkReceipt, choiceToShare };
 }
 
-// ── src/Settle.js ──
+// ── src/settlement/settlement.domain.js ──
 'use strict';
 
 /**
- * Settle.js — 複数レシートの精算額の計算（純粋関数）
+ * settlement/settlement.domain.js — 複数レシートの精算額の計算（純粋関数）
  *
  * GAS固有のAPIは一切使用しない。Node.js と GAS の両方から読み込める。
  * 振り分け画面でも、公開時にこのファイルをそのままコピーして使うため、外部の変数を参照しないこと。
